@@ -3,13 +3,29 @@
 [![Watch patch notes](https://github.com/a-a81/lol-patch-notes-watch/actions/workflows/watch.yml/badge.svg)](https://github.com/a-a81/lol-patch-notes-watch/actions/workflows/watch.yml)
 [![Test](https://github.com/a-a81/lol-patch-notes-watch/actions/workflows/test.yml/badge.svg)](https://github.com/a-a81/lol-patch-notes-watch/actions/workflows/test.yml)
 
-League of Legends の[日本語パッチノート一覧](https://www.leagueoflegends.com/ja-jp/news/tags/patch-notes/)を 1 時間ごとに確認し、最新の記事が新しくなっていたり更新されていたりしたら、その URL を Discord に貼ります。何も変わっていなければ何もしません。
+League of Legends の[日本語パッチノート](https://www.leagueoflegends.com/ja-jp/news/tags/patch-notes/)を定期的に見て、最新記事の新着・更新があれば Discord に URL を貼るツールです。パッチを見逃したくない人向けで、変わっていなければ何もしません。
 
-- GitHub Actions だけで動きます。サーバーや自宅 PC は要りません。
-- 前回の状態は JSON にして、このリポジトリの [`state` ブランチ](../../tree/state)に保存します。commit の履歴が、そのままパッチノートの更新の記録になります。
-- 実行時は Python の標準ライブラリだけを使います。
+例: 新しいパッチノートが出たときや、ホットフィックスで記事が更新されたときに、Discord のチャンネルへリンクが届く。
+
+- GitHub Actions だけで動く（サーバーや自宅 PC は不要）
+- 前回の状態は [`state` ブランチ](../../tree/state)の JSON に保存する（commit 履歴が更新の記録になる）
+- 実行時は Python の標準ライブラリだけを使う
 
 詳しい仕様は [SPEC.md](SPEC.md) にあります。
+
+---
+
+## 使い方
+
+1. このリポジトリを fork するか、自分のリポジトリに置く
+2. Discord で Webhook を作り、URL をコピーする
+3. リポジトリの Secrets に `DISCORD_WEBHOOK_URL` を登録する
+4. Actions → Watch patch notes → Run workflow で、`send_latest` にチェックを入れて実行する（届ければ設定完了）
+5. もう一度、チェックを外して実行する（初回は通知せずに記録だけする）。以降は毎時自動で動く
+
+失敗した回は Actions が失敗になり、GitHub からメールが届きます。
+
+---
 
 ## 仕組み
 
@@ -24,71 +40,68 @@ flowchart LR
     save --> state
 ```
 
+1. 一覧ページから最新記事の ID・版（`rev`）・URL を取る
+2. 前回の `state.json` と比べて、新着・更新・変化なしを決める
+3. 新着・更新なら Discord に URL を貼り、送れたときだけ状態を保存する
+
 | 記事 ID | 版 | 処理 |
 |---|---|---|
 | 前回と違う | - | 新着として URL を貼る |
 | 前回と同じ | 前回と違う | 更新として URL を貼る |
 | 前回と同じ | 前回と同じ | 何もしない |
 
+---
+
 ## 工夫したところ
 
-- **HTML ではなく埋め込みの JSON を読む**: ページは Next.js 製で、記事の一覧が `<script id="__NEXT_DATA__">` に入っています。見た目の HTML を解析しないので、デザインが変わっても壊れにくいです。gzip で受け取るので、転送量は 1 回約 62KB です。
-- **更新は版（`rev`）で判定する**: 文字数で比べると、パッチノートでよくある「30 → 35」のような同じ長さの書き換えを見逃します。版は記事が編集されると変わり、一覧ページを見るだけで分かります。
-- **見るのは最新の 1 件だけ**: LoL の修正（ホットフィックスや「26.22b」）は今のパッチに入るので、古い記事にプレイに影響する変更は入りません。古い記事は誤字の修正などでも版が変わるため、全件を見ると不要な通知が増えます。1 回に貼るのが必ず 1 件になるので、大量に送ってしまう心配もありません。理由と、受け入れた取りこぼしは [SPEC.md の 10 章](SPEC.md#10-設計で決めたこと)にあります。
-- **取りこぼさず、二重にも送らない**: Discord が受け付けた（`?wait=true`）ときだけ状態を記録します。送れなかったら次の回に送り直します。初回は記録するだけで、通知しません。
-- **消えた記事に惑わされない**: 最新の記事が一覧から取り下げられても、1 つ前の記事を新着として貼りません。
-- **毎回 commit しない**: 状態には「最後に確認した時刻」のような毎回変わる値を持たせていません。何かが変わった回だけ commit されます。
-- **秘密情報を出さない**: Webhook の URL は GitHub の Secrets に置き、エラーメッセージやログにも出しません。`allowed_mentions` を空にして、誤ってメンションしないようにしています。
-- **ネットにつながずにテストできる**: 判定の処理は送信と保存を引数で受け取るので、テストでは偽物を渡せます。
+- **HTML ではなく埋め込みの JSON を読む**: Next.js の `__NEXT_DATA__` を使うので、見た目の HTML 解析よりデザイン変更に強い。gzip 受信で 1 回約 62KB
+- **更新は版（`rev`）で判定する**: 文字数比較だと「30 → 35」のような同じ長さの書き換えを見逃す。版は編集で変わり、一覧だけ見れば分かる
+- **見るのは最新の 1 件だけ**: ホットフィックスは今のパッチに入る。古い記事まで見ると誤字修正でも通知が増える。理由と取りこぼしは [SPEC.md の 10 章](SPEC.md#10-設計で決めたこと) にまとめてある
+- **取りこぼさず、二重にも送らない**: Discord が受け付けた（`?wait=true`）ときだけ状態を記録する。失敗したら次回送り直す。初回は記録だけで通知しない
+- **消えた記事に惑わされない**: 最新が一覧から外れても、1 つ前を新着として貼らない
+- **毎回 commit しない**: 「最後に確認した時刻」のような毎回変わる値は持たない。変化があった回だけ commit する
+- **秘密情報を出さない**: Webhook URL は Secrets に置き、ログにも出さない。誤メンション防止のため `allowed_mentions` を空にする
+- **ネットなしでテストできる**: 送信と保存を引数で渡せるので、テストでは偽物を使える
 
-## セットアップ
-
-1. このリポジトリを fork するか、自分のリポジトリに置く。
-2. Discord のチャンネル設定 → 連携サービス → ウェブフック で Webhook を作り、URL をコピーする。
-3. リポジトリの Settings → Secrets and variables → Actions → New repository secret で、`DISCORD_WEBHOOK_URL` という名前で URL を登録する。
-4. Actions タブ → Watch patch notes → Run workflow で、`send_latest` にチェックを入れて実行する。最新のパッチノートの URL が Discord に届けば設定は完了。
-5. もう一度、チェックを外して実行する。初回なので、最新の記事を通知せずに記録し、`state` ブランチができる。以降は毎時自動で動く。
-
-失敗した回（一覧ページの形が変わった、Discord に送れなかったなど）は Actions の実行が失敗になり、GitHub からメールが届きます。
+---
 
 ## 手元で動かす
 
 ```bash
-python -m patchwatch --dry-run                 # 送らずに、貼る URL をログに出す（状態も保存しない）
+python -m patchwatch --dry-run                 # 送らずに貼る URL を出す（状態も変えない）
 
 export DISCORD_WEBHOOK_URL="https://discord.com/api/webhooks/..."
-python -m patchwatch --send-latest             # 最新の記事の URL を送る（状態は変えない）
+python -m patchwatch --send-latest             # 最新の URL を送る（状態は変えない）
 python -m patchwatch --state state/state.json  # Actions と同じ処理
 ```
 
-| オプション | 既定 | 内容 |
-|---|---|---|
-| `--state` | `state/state.json` | 状態ファイルの場所 |
-| `--dry-run` | - | 送らずに貼る URL をログに出す。状態も保存しない |
-| `--send-latest` | - | 最新の記事の URL を送って終わる。状態は変えない |
-| `--commit-message-file` | - | `state` ブランチの commit メッセージを書き出すファイル。変化がなければ書かない |
-
-## テスト
+よく使う指定: `--dry-run` / `--send-latest` / `--state`。  
+全部のオプションは [SPEC.md](SPEC.md) を見てください。
 
 ```bash
 pip install pytest
 python -m pytest
 ```
 
+---
+
 ## 構成
 
 ```
 patchwatch/
-  __main__.py   コマンドの入口（引数・ログ・Actions の Summary・commit メッセージ）
+  __main__.py   コマンドの入口
   riot.py       一覧ページの取得と解析
-  watcher.py    最新の記事を前回と比べて、貼るかを決める
+  watcher.py    最新記事を前回と比べて貼るかを決める
   discord.py    Discord の Webhook に送る
   state.py      state.json の読み書き
-tests/          pytest（ネットにつながずに動く）
+tests/          pytest（ネットなしで動く）
 .github/workflows/
   watch.yml     毎時の見張り
   test.yml      push と Pull Request でテスト
+SPEC.md         仕様書
 ```
+
+---
 
 ## 注意
 

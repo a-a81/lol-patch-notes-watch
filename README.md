@@ -3,17 +3,26 @@
 [![Watch patch notes](https://github.com/a-a81/lol-patch-notes-watch/actions/workflows/watch.yml/badge.svg)](https://github.com/a-a81/lol-patch-notes-watch/actions/workflows/watch.yml)
 [![Test](https://github.com/a-a81/lol-patch-notes-watch/actions/workflows/test.yml/badge.svg)](https://github.com/a-a81/lol-patch-notes-watch/actions/workflows/test.yml)
 
-League of Legends の[日本語パッチノート](https://www.leagueoflegends.com/ja-jp/news/tags/patch-notes/)を定期的に見て、最新記事の新着・更新があれば Discord に URL を貼るツールです。パッチを見逃したくない人向けで、変わっていなければ何もしません。
+League of Legends の日本語パッチノートを定期的に見て、新着・更新があれば Discord に URL を貼る小さなツールです。読むのは公式サイトのパッチノート一覧（埋め込み JSON）に限り、動かし方と仕組みはこの README にまとめています。
 
 例: 新しいパッチノートが出たときや、ホットフィックスで記事が更新されたときに、Discord のチャンネルへリンクが届く。
 
-- GitHub Actions だけで動く（サーバーや自宅 PC は不要）
-- 前回の状態は [`state` ブランチ](../../tree/state)の JSON に保存する（commit 履歴が更新の記録になる）
-- 実行時は Python の標準ライブラリだけを使う
-
 詳しい仕様は [SPEC.md](SPEC.md) にあります。
 
----
+## 作ったもの（このリポジトリ）
+
+- **見張り処理** — [日本語パッチノート一覧](https://www.leagueoflegends.com/ja-jp/news/tags/patch-notes/)の最新記事を前回と比べ、変化があれば Discord Webhook へ URL を送る
+- **状態の保存** — 前回確認した記事 ID と版（`rev`）を `state` ブランチの JSON に記録（commit 履歴が更新ログになる）
+
+あわせて、HTML ではなく `__NEXT_DATA__` を読む方式、版（`rev`）による更新判定、最新 1 件だけ監視、Discord 送信成功時のみ状態保存、初回は通知しない、ネットなしで動く pytest などがあります。
+
+## 使っている技術
+
+- Python 3（標準ライブラリのみ）
+- GitHub Actions（毎時実行。サーバーや自宅 PC は不要）
+- Discord Webhook
+- `state` ブランチ上の `state.json`
+- pytest
 
 ## 使い方
 
@@ -24,8 +33,6 @@ League of Legends の[日本語パッチノート](https://www.leagueoflegends.c
 5. もう一度、チェックを外して実行する（初回は通知せずに記録だけする）。以降は毎時自動で動く
 
 失敗した回は Actions が失敗になり、GitHub からメールが届きます。
-
----
 
 ## 仕組み
 
@@ -50,21 +57,6 @@ flowchart LR
 | 前回と同じ | 前回と違う | 更新として URL を貼る |
 | 前回と同じ | 前回と同じ | 何もしない |
 
----
-
-## 工夫したところ
-
-- **HTML ではなく埋め込みの JSON を読む**: Next.js の `__NEXT_DATA__` を使うので、見た目の HTML 解析よりデザイン変更に強い。gzip 受信で 1 回約 62KB
-- **更新は版（`rev`）で判定する**: 文字数比較だと「30 → 35」のような同じ長さの書き換えを見逃す。版は編集で変わり、一覧だけ見れば分かる
-- **見るのは最新の 1 件だけ**: ホットフィックスは今のパッチに入る。古い記事まで見ると誤字修正でも通知が増える。理由と取りこぼしは [SPEC.md の 10 章](SPEC.md#10-設計で決めたこと) にまとめてある
-- **取りこぼさず、二重にも送らない**: Discord が受け付けた（`?wait=true`）ときだけ状態を記録する。失敗したら次回送り直す。初回は記録だけで通知しない
-- **消えた記事に惑わされない**: 最新が一覧から外れても、1 つ前を新着として貼らない
-- **毎回 commit しない**: 「最後に確認した時刻」のような毎回変わる値は持たない。変化があった回だけ commit する
-- **秘密情報を出さない**: Webhook URL は Secrets に置き、ログにも出さない。誤メンション防止のため `allowed_mentions` を空にする
-- **ネットなしでテストできる**: 送信と保存を引数で渡せるので、テストではダミーを使える
-
----
-
 ## 手元で動かす
 
 ```bash
@@ -83,8 +75,6 @@ pip install pytest
 python -m pytest
 ```
 
----
-
 ## 構成
 
 ```
@@ -100,8 +90,6 @@ tests/          pytest（ネットなしで動く）
   test.yml      push と Pull Request でテスト
 SPEC.md         仕様書
 ```
-
----
 
 ## 注意
 
